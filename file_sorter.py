@@ -1,14 +1,12 @@
-import os
 from uuid import uuid4
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 from collections.abc import Callable
 import typing as tp
 from dataclasses import dataclass
 from enum import Enum, auto
+from pathlib import Path
+import argparse
 
-type AbsolutePath = str
-
-PICTURE_FORMATS = ['.png', '.jpg', '.jpeg']
 VERY_TALL_ASPECT_RATIO = 2.0
 
 class Orientation(Enum):
@@ -18,23 +16,10 @@ class Orientation(Enum):
 
 @dataclass
 class Picture:
-    path : AbsolutePath
+    path : Path
     name : str | None
     dimensions : tp.Tuple[int, int]
     orientation : Orientation
-
-def _is_pic(filename: AbsolutePath) -> bool:
-    _, extension = os.path.splitext(filename)
-    return extension in PICTURE_FORMATS
-
-def get_pics(dir: AbsolutePath) -> tp.List[AbsolutePath]:
-    # it seems like a good idea to throw if folder is not image-only
-    # but I decided to extract only the pics instead 
-    # because thumbs.db and maybe notes/other things
-    return [os.path.join(dir, file) for file in os.listdir(dir) if _is_pic(file)]
-
-def get_dirs(base_dir: AbsolutePath) -> tp.List[AbsolutePath]:
-    return list(filter(os.path.isdir, [os.path.join(base_dir, dir) for dir in os.listdir(base_dir)]))
 
 def _default_naming_pattern(id: int) -> str:
     return f"Фото {id}"
@@ -47,7 +32,7 @@ def classify(width: int, height: int) -> Orientation:
     return Orientation.VERTICAL
 
 def process_dir(
-    base_dir : AbsolutePath, 
+    base_dir : Path, 
     start_index : int = 1, 
     naming_pattern : Callable[[int], str] = _default_naming_pattern
 ) -> tp.List[Picture]:
@@ -56,50 +41,40 @@ def process_dir(
     Renames them according to a naming pattern ("Фото n.extension" by default)
     Handles exif rotations (apparently fpdf2 does not)
     """
-    if not os.path.exists(base_dir):
+    if not base_dir.exists():
         raise FileNotFoundError(f"No such directory: {base_dir}")
-    elif not os.path.isdir(base_dir):
+    elif not base_dir.is_dir():
         raise NotADirectoryError(f"Not a directory: {base_dir}")
 
-    _, dir_name = os.path.split(base_dir)
-    source = get_pics(base_dir)
-
-    groups : tp.Dict[Orientation, tp.List[AbsolutePath]] = {
+    groups = {
         o: [] for o in (Orientation)
     }
-    for pic in source:
-        if not os.path.exists(pic):
-            raise FileNotFoundError(f"File deleted mid execution: {pic}")
-        with Image.open(pic) as img:
-            ImageOps.exif_transpose(img, in_place=True)
-            groups[classify(*img.size)].append(pic)
+
+    for pic_path in base_dir.iterdir():
+        try:
+            with Image.open(pic_path) as img:
+                ImageOps.exif_transpose(img, in_place=True)
+                orientation = classify(*img.size)
+                swap_path = base_dir / f"{uuid4()}{pic_path.suffix}"
+                pic = Picture(path=swap_path, dimensions=img.size, orientation=orientation, name=None)
+                groups[orientation].append(pic)
+                img.save(swap_path)
+            pic_path.unlink()
+        except UnidentifiedImageError: # thumbs.db
+            pass
 
     ordered = sum([groups[i] for i in Orientation], start=[])
 
-    pictures : tp.List[Picture] = []
     for pos, pic in enumerate(ordered):
-        with Image.open(pic) as img:
-            ImageOps.exif_transpose(img, in_place=True)
+        path = pic.path
+        new_name = naming_pattern(start_index + pos)
+        pic.name = f"{base_dir.name}. {new_name}"
+        pic.path = path.rename(path.with_stem(new_name))
+    return ordered
 
-            _, extension = os.path.splitext(pic)
-            new_name = naming_pattern(start_index + pos)
-            new_path = os.path.join(base_dir, new_name + extension)
-            pictures.append(Picture(
-                path=new_path, 
-                name=f"{dir_name}. {new_name}", 
-                orientation=classify(*img.size), 
-                dimensions=img.size
-            ))
-
-            if os.path.exists(new_path):
-                same_name_i = ordered.index(new_path)
-                swap_name = os.path.join(base_dir, f"{uuid4()}{extension}")
-                if same_name_i == pos:
-                    pic = swap_name
-                ordered[same_name_i] = swap_name
-                os.rename(new_path, swap_name)
-            img.save(new_path)
-            os.remove(pic)
-
-    return pictures
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("dir")
+    args = parser.parse_args()
+    print(process_dir(Path(args.dir)))
 

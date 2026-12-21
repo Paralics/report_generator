@@ -1,15 +1,16 @@
 from dataclasses import dataclass
 from fpdf import FPDF, Align, XPos, YPos
-from file_sorter import AbsolutePath, Picture, Orientation
+from file_sorter import Picture, Orientation
 from abc import ABC, abstractmethod
 import typing as tp
+from pathlib import Path
 import os
 
 class ReportGenerator(ABC):
     def __init__(
         self,
-        output : AbsolutePath,
-        font_path: AbsolutePath | None = None,
+        output : Path,
+        font_path: Path | None = None,
         font_name : None | str = None
     ):
         self.output = output
@@ -18,8 +19,7 @@ class ReportGenerator(ABC):
             font_name = "FontName"
 
         if not font_path:
-            font_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts/times.ttf")
-
+            font_path = Path(__file__).parent / "fonts/times.ttf"
         self.pdf = FPDF()
         self.pdf.add_font(font_name, fname=font_path)
         self.pdf.set_font(font_name)

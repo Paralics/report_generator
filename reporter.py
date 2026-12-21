@@ -1,35 +1,40 @@
-from file_sorter import process_dir, AbsolutePath, get_dirs, get_pics
+from file_sorter import process_dir
 from pdfgen import DefaultReportGen
-import os
-import re
+from pathlib import Path
 from collections.abc import Callable
+import argparse
 
 def main(
-    dir : AbsolutePath,
+    dir : Path,
     output="picture.pdf",
     heading=None,
     subheading=None,
     progress : Callable[[int, int], None] | None = None
 ):
-    gen = DefaultReportGen(os.path.join(dir, output))
+    gen = DefaultReportGen(dir / output)
     start_index = 1
-    dirs = sorted(get_dirs(dir), key=lambda x: int(re.sub(r"\D", "", x)))
-    weights = [len(get_pics(subdir)) for subdir in dirs]
-    total = sum(weights)
+    dirs = []
+    for file in dir.iterdir():
+        if file.is_dir():
+            dirs.append(file)
+    dirs.sort()
+    total = len(dirs)
     if progress is not None:
         progress(0, total)
     done = 0
-    for w, subdir in zip(weights, dirs):
+    for subdir in dirs:
         pics = process_dir(subdir, start_index=start_index)
         start_index += len(pics)
         gen.render(pics, heading=heading, subheading=subheading)
-        done += w
+        done += 1
         if progress is not None:
             progress(done, total)
     gen.pdf.output(output)
 
 if __name__ == "__main__":
-    dir = input("Выбирете директорию: ")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("dir")    
     heading="Общество с ограниченной ответственностью «ПоморКом»" 
     subheading="163016, г. Архангельск, ул. Октябрьская, д.3, стр. 7, каб.1"
-    main(dir, "pictures.pdf", heading, subheading)
+    args = parser.parse_args()
+    main(Path(args.dir), "pictures.pdf", heading, subheading)

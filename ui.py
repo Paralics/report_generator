@@ -2,6 +2,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import reporter
+from pathlib import Path
 
 DEFAULT_NAME = "picture.pdf"
 HEADING = "Общество с ограниченной ответственностью «ПоморКом»" 
@@ -43,7 +44,7 @@ class App:
             self.dir.set(chosen)
 
     def generate(self):
-        dir = self.dir.get().strip()
+        dir = Path(self.dir.get().strip())
         name = self.name.get().strip()
         if not dir:
             messagebox.showerror("Ошибка", "Выберите директорию")
